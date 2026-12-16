@@ -965,6 +965,12 @@ a screen doing its own arithmetic is a screen that can get it wrong.
 it; the voting screens still use it for their own clock, which is a real seconds
 clock.
 
+**The countdown out of the vote is longer than the others**, by
+`LINEUP_REVEAL_MS`: the results play first (rankings, the rest slide off, round
+badges, "1ST ROUND" lights) and `GetReady` stays hidden until `COUNTDOWN_MS` is
+left. `LINEUP_TIMING` in `shared/revealtiming.ts` is the schedule, and
+`ClosedBoard` positions the cards for it.
+
 **The closed category vote is the one screen the card is laid out on rather than
 posed over** (`.host-voting__countdown`), and it is the exception that states the
 rule. Everywhere else the card interrupts furniture the room has already read.

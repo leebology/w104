@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatClock, useRemaining } from "../../net/clock";
+import { formatClock, useRemaining, useCountdownPending } from "../../net/clock";
 import { RANDOM_CATEGORY, votableBallot } from "../../../shared/categories";
 import { VOTING_MS } from "../../../shared/reduce";
 import { customEnabled } from "../../../shared/gamemodes";
@@ -10,7 +10,6 @@ import { seatedPlayers } from "../../../shared/waiting";
 import { upNextCategory, currentRound } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { GetReady } from "../../components/GetReady";
-import { lineupRevealedMs } from "../../components/RoundBadges";
 import { roomStore } from "../../net/room";
 import { PlayerVotingCustom } from "./PlayerVotingCustom";
 
@@ -50,6 +49,9 @@ export function PlayerVoting({ room, playerId, hands, offset, countdown, drafts 
   // a player who never spent their votes before the 60s expired locks too,
   // rather than being handed a live grid during the countdown.
   const locked = left === 0 || closed;
+  // Nothing steps back until there is a card to step back for.
+  const pending = useCountdownPending(countdown?.endsAt ?? 0, countdown?.offset ?? 0);
+  const dimmed = closed && !pending;
   // Seated players only: a latecomer has no vote to spend, and the count that
   // actually closes voting does not include them.
   const waitingOn = seatedPlayers(room.players).filter(
@@ -80,7 +82,7 @@ export function PlayerVoting({ room, playerId, hands, offset, countdown, drafts 
   return (
     <main className="screen screen--mobile screen--locked player-voting">
       {/* No round marker: voting only ever happens before round one. */}
-      <section className={`card player-voting__head${closed ? " countdown-dim" : ""}`}>
+      <section className={`card player-voting__head${dimmed ? " countdown-dim" : ""}`}>
         {left > 0 ? (
           <span className="player-voting__count" key={bump}>{left}</span>
         ) : (
@@ -111,7 +113,7 @@ export function PlayerVoting({ room, playerId, hands, offset, countdown, drafts 
       <ul
         className={
           (locked ? "player-voting__grid player-voting__grid--locked" : "player-voting__grid") +
-          (closed ? " countdown-dim" : "")
+          (dimmed ? " countdown-dim" : "")
         }
       >
         {votableBallot(room).map((category) => {
@@ -172,7 +174,6 @@ export function PlayerVoting({ room, playerId, hands, offset, countdown, drafts 
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
             upNext={upNextCategory(room)}
-            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       ) : (

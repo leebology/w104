@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
 import { formatClock, useRemaining } from "../../net/clock";
-import { prefersReducedMotion } from "../../reveal";
 import { RANDOM_CATEGORY, votableBallot } from "../../../shared/categories";
 import { tallyVotes, voteBudget, voteShares } from "../../../shared/voting";
 import { teamsEnabled } from "../../../shared/teams";
@@ -12,7 +10,8 @@ import type { Player, RoomState } from "../../../shared/state";
 import { VOTING_MS } from "../../../shared/reduce";
 import { GetReady } from "../../components/GetReady";
 import { RoomChip } from "../../components/RoomChip";
-import { RoundBadges, lineupRevealedMs } from "../../components/RoundBadges";
+import { ClosedBoard } from "../../components/ClosedBoard";
+import { RoundBadges } from "../../components/RoundBadges";
 import { roomStore } from "../../net/room";
 import {
   HostBackToRoom,
@@ -54,7 +53,7 @@ function votersFor(room: RoomState, category: string): Array<[Player, number]> {
  * total never does.
  *
  * No size override: the closed reveal's cards are one size, and `--total-size`
- * on `.host-voting__row--all` sets it in CSS where the `30cqw` ceiling can
+ * on `.closed-board` sets it in CSS where the `30cqw` ceiling can
  * still shrink a narrow card's figure.
  */
 function VoteFoot({
@@ -217,38 +216,23 @@ function HostVotingClosed({
 }) {
   const ballot = votableBallot(room);
   const shares = voteShares(room.votes, ballot);
-  // Survivors only, strongest first. Zero-vote options are gone unless one
-  // made the running order to fill it. Off the
-  // ballot, so a room that backed `random` sees its odds like any other.
-  // One row, no rank split. A card's share
-  // is carried by its width and by nothing else, so two categories on the same
-  // percentage are drawn identically however far down the order they sit. Type
-  // size comes from the CSS (see `--name-size` on `.host-voting__row--all`) so
-  // the container-query ceiling still governs a narrow card.
-  // Ties sit in the order the badges rank them: the later round first.
+  // Every option, strongest first. Ties sit in the order the badges rank them:
+  // the later round first, and anything that missed out after those.
   const roundOf = (c: string) => room.lineup.findIndex((slot) => slot.pick === c);
-  const survivors = ballot
-    .filter((c) => (totals[c] ?? 0) > 0 || roundOf(c) >= 0)
-    .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0) || roundOf(b) - roundOf(a));
-
-  // Computed once at mount, matching the custom fork's own closed reveal —
-  // this component is a fresh mount every time voting closes, so there is
-  // never a stale reading to worry about.
-  const [reduced] = useState(prefersReducedMotion);
-
-  // The board sits still for a beat before the top three grow into their
-  // share — the same 3s look-up beat `HostVotingCustomClosed` gives the
-  // custom board, so both closed reveals settle on the same unhurried pace.
-  // This board never shows a zero-vote card (they are filtered out of
-  // `survivors` before render), so there is no leaving row to stagger —
-  // growing the top three is the only thing this delay has to cover.
-  const LOOK_UP_MS = 3000;
-  const [grown, setGrown] = useState(reduced);
-  useEffect(() => {
-    if (reduced) return;
-    const t = setTimeout(() => setGrown(true), LOOK_UP_MS);
-    return () => clearTimeout(t);
-  }, [reduced]);
+  const cards = [...ballot]
+    .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0) || roundOf(b) - roundOf(a))
+    .map((category) => ({
+      key: category,
+      finalist: roundOf(category) >= 0,
+      share: shares[category] ?? 0,
+      node: (
+        <div className="vote-card">
+          <RoundBadges lineup={room.lineup} pick={category} />
+          <span className="vote-card__name">{cardLabel(category)}</span>
+          <VoteFoot room={room} category={category} total={`${shares[category] ?? 0}%`} />
+        </div>
+      ),
+    }));
 
   return (
     <main className="screen screen--host host-voting host-voting--closed">
@@ -273,40 +257,15 @@ function HostVotingClosed({
           room is reading and the five seconds exist to let them read it. */}
       <div className="host-voting__stage">
         <div className="host-voting__result">
-          {survivors.length === 0 ? (
-            // The deadline force-closes voting regardless of readiness, so this
-            // is reachable with nobody having voted at all. Say nothing about
-            // which category — the draw itself hasn't happened yet.
-            <p className="host-voting__no-votes">
-              No one voted — the room gets a random category.
-            </p>
-          ) : (
-            <div className="host-voting__row host-voting__row--all">
-              {survivors.map((category) => (
-                <div
-                  className="vote-card"
-                  key={category}
-                  // Equal share before the reflow, never 0: `.vote-card` is
-                  // `flex: 1 1 0`, so a grow of 0 leaves the card no width at
-                  // all and it collapses onto `min-width`. 1 is the same "all
-                  // equal" board the reflow reads as growing out of.
-                  style={{ flexGrow: grown ? shares[category] || 8 : 1 }}
-                >
-                  <RoundBadges lineup={room.lineup} pick={category} />
-                  <span className="vote-card__name">{cardLabel(category)}</span>
-                  <VoteFoot room={room} category={category} total={`${shares[category] ?? 0}%`} />
-                </div>
-              ))}
-            </div>
-          )}
+          <ClosedBoard cards={cards} />
         </div>
 
         {/* The same countdown card the lobby and the standings pose — but a
             block on the stage rather than a card over the screen. Centred over
             the reveal it covered the winning categories, and covered the "no
             one voted" line outright, which is the one thing on this screen a
-            room has to read. It names round one's category
-            once the badges have landed.
+            room has to read. It appears once the results have
+            played, naming round one's category.
 
             No Stop button: `cancelStart` from here lands back in `voting`, which
             is a hair's breadth from where "Back to teams" goes and reads as the
@@ -318,7 +277,6 @@ function HostVotingClosed({
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
             upNext={upNextCategory(room)}
-            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       </div>

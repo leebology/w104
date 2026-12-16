@@ -1,6 +1,7 @@
 import { scoreRound, normalize } from "./scoring";
 import type { Results } from "./scoring";
 import { clampLineMs, rowKey, withSelfStrikes } from "./reveal";
+import { LINEUP_REVEAL_MS } from "./revealtiming";
 import { NO_SELF_MARKS, toggleMark } from "./selfstrike";
 import { placeRound } from "./standings";
 import { matchComplete, preRoundPhase, upNextCategory } from "./state";
@@ -537,7 +538,8 @@ function closeCreating(room: Room, now: number, roll: number): Room {
 function closeVoting(room: Room, now: number, roll: number): Room {
   return {
     ...room,
-    phase: { name: "countdown", endsAt: now + COUNTDOWN_MS, to: "playing" },
+    // The results play first; the card counts the last `COUNTDOWN_MS`.
+    phase: { name: "countdown", endsAt: now + LINEUP_REVEAL_MS + COUNTDOWN_MS, to: "playing" },
     lineup: lineupFor(room, roll),
     authorsRevealed: customEnabled(room.settings) ? true : room.authorsRevealed,
   };
@@ -920,7 +922,10 @@ function jumpTo(room: Room, to: ViewId, now: number, roll: number): Room {
           : {}),
         phase: {
           name: "countdown",
-          endsAt: now + COUNTDOWN_MS,
+          // A round-one countdown is the closed vote, results and all.
+          endsAt:
+            now + COUNTDOWN_MS +
+            (to === "countdownToPlaying" && staged.history.length === 0 ? LINEUP_REVEAL_MS : 0),
           to:
             to === "countdownToCreating"
               ? "creating"

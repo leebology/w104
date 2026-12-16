@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { COUNTDOWN_MS } from "../../shared/reduce";
 import { TICK_MS, countdownFace } from "../../shared/countdown";
 import type { CountdownFace } from "../../shared/countdown";
 
@@ -68,6 +69,25 @@ export function useCountdownFace(endsAt: number, offset: number): CountdownFace 
   }, [endsAt, offset]);
 
   return face;
+}
+
+/**
+ * Whether a countdown phase is still ahead of its count: the closed vote plays
+ * its results inside the phase, before the five seconds begin. The margin keeps
+ * clock skew from blanking an ordinary countdown's first frame.
+ */
+export function useCountdownPending(endsAt: number, offset: number): boolean {
+  const compute = () => endsAt - (Date.now() + offset) > COUNTDOWN_MS + 250;
+  const [pending, setPending] = useState(compute);
+
+  useEffect(() => {
+    setPending(compute());
+    const id = setInterval(() => setPending(compute()), 100);
+    return () => clearInterval(id);
+    // `compute` excluded for the reason it is in `useRemaining` above.
+  }, [endsAt, offset]);
+
+  return pending;
 }
 
 /** `m:ss` — the form the host timer's big numerals are drawn in. */

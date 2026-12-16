@@ -2,6 +2,10 @@ import { describe, expect, test, it } from "vitest";
 import { createRoom, currentRound, matchComplete, preRoundPhase } from "./state";
 import type { Room } from "./state";
 import { COUNTDOWN_MS, HOST_GRACE_MS, IDLE_REAP_MS, MAX_DURATION_SEC, MAX_ENTRIES, MAX_ENTRY_LEN, MAX_PLAYERS, MAX_ROUND_COUNT, MIN_DURATION_SEC, MIN_FLUSH_LEN, TIMESUP_MS, VOTING_MS, alarmOutcome, canEndGame, flushEntry, nextAlarmAt, reduce, submitEntry } from "./reduce";
+import { LINEUP_REVEAL_MS } from "./revealtiming";
+
+/** The countdown out of the vote: its results, then the count. */
+const POST_VOTE = LINEUP_REVEAL_MS + COUNTDOWN_MS;
 import { voteBudget, votesSpent } from "./voting";
 import { BALLOT_SIZE, CATEGORIES, DEFAULT_CATEGORY, DEFAULT_DURATION_SEC, DEFAULT_ROUND_COUNT, RANDOM_CATEGORY } from "./categories";
 import { AVATARS } from "./avatars";
@@ -171,14 +175,14 @@ function playing(now = 2000): Room {
   let room = readyAll(seed(2, now), now);
   room = reduce(room, { t: "tick", now: now + COUNTDOWN_MS, roll: 0 }); // -> voting
   room = reduce(room, { t: "startGame", playerId: "host", now: now + COUNTDOWN_MS }); // host closes voting -> countdown to playing
-  return reduce(room, { t: "tick", now: now + COUNTDOWN_MS * 2, roll: 0 }); // -> playing
+  return reduce(room, { t: "tick", now: now + COUNTDOWN_MS + POST_VOTE, roll: 0 }); // -> playing
 }
 
 describe("round progression", () => {
   test("the countdown expiring starts the round", () => {
     const room = playing();
     expect(room.phase).toEqual({
-      name: "playing", endsAt: 2000 + COUNTDOWN_MS * 2 + DEFAULT_DURATION_SEC * 1000,
+      name: "playing", endsAt: 2000 + COUNTDOWN_MS + POST_VOTE + DEFAULT_DURATION_SEC * 1000,
     });
   });
 
@@ -1179,7 +1183,7 @@ describe("leaving voting", () => {
     expect(room.phase.name).toBe("voting");
     room = reduce(room, { t: "castVote", playerId: "p1", category: "car make/model", now: 3100 });
     expect(room.phase).toEqual({
-      name: "countdown", endsAt: 3100 + COUNTDOWN_MS, to: "playing",
+      name: "countdown", endsAt: 3100 + POST_VOTE, to: "playing",
     });
   });
 
@@ -1188,7 +1192,7 @@ describe("leaving voting", () => {
     const endsAt = (room.phase as { endsAt: number }).endsAt;
     room = reduce(room, { t: "tick", now: endsAt, roll: 0 });
     expect(room.phase).toEqual({
-      name: "countdown", endsAt: endsAt + COUNTDOWN_MS, to: "playing",
+      name: "countdown", endsAt: endsAt + POST_VOTE, to: "playing",
     });
   });
 
@@ -1196,7 +1200,7 @@ describe("leaving voting", () => {
     let room = seedVoting(3);
     room = reduce(room, { t: "startGame", playerId: "host", now: 3000 });
     expect(room.phase).toEqual({
-      name: "countdown", endsAt: 3000 + COUNTDOWN_MS, to: "playing",
+      name: "countdown", endsAt: 3000 + POST_VOTE, to: "playing",
     });
     expect(room.players.every((p) => p.ready)).toBe(true);
   });
@@ -1934,7 +1938,7 @@ describe("backToLobby from the round-1 post-voting countdown", () => {
     room = reduce(room, { t: "tick", now: 2000 + COUNTDOWN_MS, roll: 0.5 });
     room = reduce(room, { t: "castVote", playerId: "p0", category: "woman", now: 3000 });
     room = reduce(room, { t: "startGame", playerId: "host", now: 3100 });
-    expect(room.phase).toEqual({ name: "countdown", to: "playing", endsAt: 3100 + COUNTDOWN_MS });
+    expect(room.phase).toEqual({ name: "countdown", to: "playing", endsAt: 3100 + POST_VOTE });
     room = reduce(room, { t: "backToLobby", playerId: "host", now: 3200 });
     expect(room.phase).toEqual({ name: "lobby" });
     expect(room.votes).toEqual({});
@@ -1963,7 +1967,7 @@ describe("backToLobby from the round-1 post-voting countdown", () => {
     room = reduce(room, { t: "joinTeam", playerId: "p1", teamId: "t0", now: 2200 });
     room = reduce(room, { t: "tick", now: 2200 + COUNTDOWN_MS, roll: 0.5 }); // -> voting
     room = reduce(room, { t: "startGame", playerId: "host", now: 8000 }); // -> countdown to playing
-    room = reduce(room, { t: "tick", now: 8000 + COUNTDOWN_MS, roll: 0.5 }); // -> playing
+    room = reduce(room, { t: "tick", now: 8000 + POST_VOTE, roll: 0.5 }); // -> playing
     const playEnd = (room.phase as { endsAt: number }).endsAt;
     room = reduce(room, { t: "tick", now: playEnd, roll: 0.5 }); // -> timesup
     const upEnd = (room.phase as { endsAt: number }).endsAt;
@@ -1996,7 +2000,7 @@ function playingInTeams(): Room {
   room = reduce(room, { t: "tick", now: 2200 + COUNTDOWN_MS, roll: 0.5 });
   expect(room.phase.name).toBe("voting");
   room = reduce(room, { t: "startGame", playerId: "host", now: 8000 });
-  room = reduce(room, { t: "tick", now: 8000 + COUNTDOWN_MS, roll: 0.5 });
+  room = reduce(room, { t: "tick", now: 8000 + POST_VOTE, roll: 0.5 });
   expect(room.phase.name).toBe("playing");
   return room;
 }
@@ -2057,7 +2061,7 @@ function playingRoom(durationSec = 30): Room {
   const votingStart = (room.phase as { endsAt: number }).endsAt;
   room = reduce(room, { t: "tick", now: votingStart, roll: 0 });
   room = reduce(room, { t: "startGame", playerId: "host", now: 8000 });
-  room = reduce(room, { t: "tick", now: 8000 + COUNTDOWN_MS, roll: 0 });
+  room = reduce(room, { t: "tick", now: 8000 + POST_VOTE, roll: 0 });
   expect(room.phase.name).toBe("playing");
   return room;
 }
@@ -2233,7 +2237,7 @@ describe("debug skip", () => {
     expect((skipped.phase as { endsAt: number }).endsAt).toBe(5_000);
     const ticked = reduce(skipped, { t: "tick", now: 5_000, roll: 0 });
     expect(ticked.phase).toEqual({
-      name: "countdown", endsAt: 5_000 + COUNTDOWN_MS, to: "playing",
+      name: "countdown", endsAt: 5_000 + POST_VOTE, to: "playing",
     });
   });
 });
@@ -2309,7 +2313,7 @@ describe("the results screen", () => {
     // as the absolute it works out to: `playing()` spends two countdowns
     // getting there, so a literal here silently becomes a test of COUNTDOWN_MS.
     expect(phase.startedAt).toBe(
-      2000 + COUNTDOWN_MS * 2 + DEFAULT_DURATION_SEC * 1000 + TIMESUP_MS,
+      2000 + COUNTDOWN_MS + POST_VOTE + DEFAULT_DURATION_SEC * 1000 + TIMESUP_MS,
     );
     expect(phase.skipped).toBe(false);
   });

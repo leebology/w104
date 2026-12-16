@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useCountdownFace } from "../net/clock";
+import { useCountdownFace, useCountdownPending } from "../net/clock";
 
 type Props = {
   /** The countdown phase's deadline on the server's clock. */
@@ -16,8 +16,6 @@ type Props = {
   label: string;
   /** The category of the round being counted into, so people can think ahead. */
   upNext?: string | null;
-  /** Holds `upNext` back while the screen behind is still revealing it. */
-  upNextDelayMs?: number;
   /**
    * The host's cancel. Absent on the phones, and absent on the two host screens
    * whose countdown is deliberately not cancellable — see `cancelStart` in
@@ -48,13 +46,15 @@ type Props = {
  * `shared/countdown.ts`.
  */
 export function GetReady({
-  endsAt, offset, label, upNext, upNextDelayMs = 0, onStop, children,
+  endsAt, offset, label, upNext, onStop, children,
 }: Props) {
   const face = useCountdownFace(endsAt, offset);
   const start = face === "start";
+  // Hidden rather than absent, so the layout already has room for it.
+  const pending = useCountdownPending(endsAt, offset);
 
   return (
-    <div className="get-ready-pose">
+    <div className={pending ? "get-ready-pose get-ready-pose--pending" : "get-ready-pose"}>
       <div className="get-ready-card">
         <span className="get-ready-card__tab">{label}</span>
         {/* The caption goes when the count does: once the card says START it is
@@ -77,11 +77,8 @@ export function GetReady({
           {start ? "START" : face}
         </span>
         {upNext && (
-          <span
-            className="get-ready-card__next"
-            style={{ animationDelay: `${upNextDelayMs}ms` }}
-          >
-            <span className="get-ready-card__next-label">UP NEXT</span>
+          <span className="get-ready-card__next">
+            <span className="get-ready-card__next-label">NEXT CATEGORY:</span>
             {upNext}
           </span>
         )}

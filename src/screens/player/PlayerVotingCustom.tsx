@@ -11,7 +11,6 @@ import { isWaiting } from "../../../shared/bots";
 import { upNextCategory, currentRound } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { GetReady } from "../../components/GetReady";
-import { lineupRevealedMs } from "../../components/RoundBadges";
 import { roomStore } from "../../net/room";
 import { TIMING, useCreatingTransition } from "../../transition";
 
@@ -323,7 +322,6 @@ export function PlayerVotingCustom({ room, playerId, hands, offset, countdown, d
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
             upNext={upNextCategory(room)}
-            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       ) : (
