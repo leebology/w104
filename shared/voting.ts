@@ -1,4 +1,5 @@
 import { RANDOM_CATEGORY } from "./categories";
+import { seededRng } from "./rng";
 import type { MatchSettings, PlayerId, RoundSummary } from "./state";
 
 /**
@@ -65,7 +66,7 @@ export function voteShares(
  *
  * Split out because the custom pool needs percentages keyed by a card's *text*
  * rather than by its id — two cards reading "smells" are one thing to the draw
- * (see `pickCustomCategory`), so they are one chance — and that tally cannot be
+ * (see `mergeBoard`), so they are one entry — and that tally cannot be
  * expressed as a `VoteMap`. The largest-remainder arithmetic is the part that
  * must not be written twice: two roundings of the same votes that disagree by a
  * point would put the TV and the phones on different numbers.
@@ -113,87 +114,70 @@ export function spentCategories(view: { history: readonly RoundSummary[] }): str
   return view.history.map((h) => h.category);
 }
 
+/** One round of the match, as decided when voting closed. */
+export type LineupSlot = {
+  /** The voting option that earned the round: what its badge sits on. */
+  pick: string;
+  /** What is actually played. Differs from `pick` only for `RANDOM_CATEGORY`. */
+  category: string;
+};
+
 /**
- * The round's category, weighted by vote share over what is left.
+ * The match's running order. The `rounds` most-voted options are played,
+ * **least popular of them first**, so the room's favourite is the last round.
  *
- * `roll` is a uniform [0,1) supplied by the caller rather than taken from
- * Math.random() here: this has to stay pure so `reduce` does, and so the
- * distribution can be tested against fixed rolls instead of a stubbed global.
+ * Ties, and the options nobody voted for that fill a short list, are ordered at
+ * random from `roll`, which the caller supplies so this and `reduce` stay
+ * pure.
  *
- * **A vote for `RANDOM_CATEGORY` competes as an ordinary weight and then spends
- * its win on a uniform draw.** It is one segment of the same distribution, so
- * six votes for `random` beat five for `song` exactly as six for `animal`
- * would — and the room that asked to be surprised gets a uniform draw over
- * everything unplayed, not just over what somebody voted for.
+ * `RANDOM_CATEGORY` competes like any other option; the round it wins is played
+ * on an option that did not otherwise make the list.
  */
-export function pickCategory(
-  votes: VoteMap,
-  spent: readonly string[],
-  roll: number,
-  /**
-   * This match's ballot, from `ballotOf(room)` — the categories that were
-   * actually voted on, never the whole `CATEGORY_POOL`. Drawing from the pool
-   * would hand a round a category nobody was offered.
-   */
-  pool: readonly string[],
-): string {
+export function buildLineup({
+  options, totals, rounds, spent = [], roll,
+}: {
+  /** Everything that could be voted for, without duplicates. */
+  options: readonly string[];
+  /** Votes per option. */
+  totals: Record<string, number>;
+  /** How many rounds to fill. */
+  rounds: number;
+  /** Categories already played, which are not played again. */
+  spent?: readonly string[];
+  /** Uniform [0,1). */
+  roll: number;
+}): LineupSlot[] {
+  const rng = seededRng(`lineup:${roll}`);
   const isSpent = new Set(spent);
-  const available = pool.filter((c) => !isSpent.has(c));
+  const unplayed = options.filter((o) => !isSpent.has(o));
+  // Everything played is a guard rather than a case: the ballot and the pool
+  // are both sized to cover the match.
+  const available = unplayed.length > 0 ? unplayed : [...options];
+  if (available.length === 0 || rounds <= 0) return [];
 
-  // Unreachable while the ballot is at least as long as the match: it is sized
-  // `max(BALLOT_SIZE, roundCount)` in `buildBallot` precisely so that the last
-  // round still draws with one left. A guard, not a case.
-  if (available.length === 0) return uniformPick(pool, roll);
-
-  const totals = tallyVotes(votes);
-  const ballot: Array<[string, number]> = available
-    .filter((c) => (totals[c] ?? 0) > 0)
-    .map((c) => [c, totals[c]]);
-  // Never filtered by `spent`: the random option is not a category, so it is
-  // never played and never spent, and it stays on the ballot for every round
-  // of the match.
-  const random = totals[RANDOM_CATEGORY] ?? 0;
-  if (random > 0) ballot.push([RANDOM_CATEGORY, random]);
-
-  // Nobody's vote survives — either nobody voted, or every category anybody
-  // voted for has been played. The rest of the match draws uniformly from what
-  // is left rather than repeating a category or ending early.
-  if (ballot.length === 0) return uniformPick(available, roll);
-
-  const { pick, fraction } = weightedPick(ballot, roll);
-  // `fraction` is where the roll landed *inside* the winning segment, and
-  // conditional on landing there it is itself uniform on [0,1) — so the one
-  // roll the caller supplied pays for both stages of the draw and `reduce`
-  // still needs exactly one source of randomness per tick.
-  return pick === RANDOM_CATEGORY ? uniformPick(available, fraction) : pick;
-}
-
-/** An even chance for every entry. */
-function uniformPick(pool: readonly string[], roll: number): string {
-  return weightedPick(pool.map((c) => [c, 1]), roll).pick;
-}
-
-/**
- * Walks the cumulative distribution, returning the segment the roll landed in
- * and how far into that segment it fell.
- *
- * The final `return` already covers a roll of exactly 1 (or a float that lands
- * a hair past the last edge) falling off the end of the scan, so the clamp is
- * belt-and-braces rather than load-bearing — kept because it costs nothing and
- * rules the case out up front.
- */
-export function weightedPick(
-  weights: Array<[string, number]>,
-  roll: number,
-): { pick: string; fraction: number } {
-  const total = weights.reduce((sum, [, w]) => sum + w, 0);
-  let target = Math.min(Math.max(roll, 0), 0.999999999) * total;
-  for (const [category, weight] of weights) {
-    // Tested before the subtraction rather than after, which is the same edge
-    // as the old `target -= weight; if (target < 0)` — it just leaves `target`
-    // holding the position within the winning segment.
-    if (target < weight) return { pick: category, fraction: target / weight };
-    target -= weight;
+  // Shuffle, then a stable sort: equal votes keep their shuffled order.
+  const ranked = [...available];
+  for (let i = ranked.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [ranked[i], ranked[j]] = [ranked[j]!, ranked[i]!];
   }
-  return { pick: weights[weights.length - 1][0], fraction: 0 };
+  ranked.sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
+
+  const top = ranked.slice(0, rounds);
+  // A custom room of one or two can write fewer distinct texts than it plays
+  // rounds, so the list goes round again.
+  const distinct = top.length;
+  while (top.length < rounds) top.push(top[top.length % distinct]!);
+
+  const real = available.filter((o) => o !== RANDOM_CATEGORY);
+  const unlisted = real.filter((o) => !top.includes(o));
+  const substitutes = unlisted.length > 0 ? unlisted : real;
+
+  return top.reverse().map((pick) => ({
+    pick,
+    category:
+      pick === RANDOM_CATEGORY && substitutes.length > 0
+        ? substitutes[Math.floor(rng() * substitutes.length)]!
+        : pick,
+  }));
 }

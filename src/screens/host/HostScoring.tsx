@@ -812,7 +812,7 @@ export function HostScoring({ room, results, startedAt, skipped, marks, leaving 
             className={`btn host-scoring__go${footer === "entering" ? " host-scoring__go--entering" : ""}`}
             onClick={() => roomStore.send({ type: "showStandings" })}
           >
-            Standings
+            Continue
           </button>
         )}
       </div>

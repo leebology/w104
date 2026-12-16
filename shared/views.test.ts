@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { COUNTDOWN_MS, MIN_PLAYERS, TIMESUP_MS, VOTING_MS, reduce } from "./reduce";
+import { LINEUP_REVEAL_MS } from "./revealtiming";
 import { createRoom } from "./state";
 import type { Room } from "./state";
 import { VIEWS, currentView, isViewId } from "./views";
@@ -120,7 +121,7 @@ describe("debugJump", () => {
         name: "countdown", endsAt: 5000 + COUNTDOWN_MS, to: "voting",
       });
       expect(jump(seed(2), "countdownToPlaying").phase).toEqual({
-        name: "countdown", endsAt: 5000 + COUNTDOWN_MS, to: "playing",
+        name: "countdown", endsAt: 5000 + COUNTDOWN_MS + LINEUP_REVEAL_MS, to: "playing",
       });
     });
 

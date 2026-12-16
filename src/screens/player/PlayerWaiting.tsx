@@ -6,7 +6,7 @@ import { TeamBadge } from "../../components/TeamBadge";
 import { TeamGrid } from "../../components/TeamGrid";
 import { saveProfile } from "../../net/identity";
 import { takenAvatars } from "../../../shared/avatars";
-import { currentRound, matchComplete } from "../../../shared/state";
+import { upNextCategory, currentRound, matchComplete } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { teamOf, teamsEnabled } from "../../../shared/teams";
 
@@ -188,6 +188,7 @@ export function PlayerWaiting({ room, playerId, countdown }: Props) {
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
           />
         </div>
       )}

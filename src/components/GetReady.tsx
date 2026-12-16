@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useCountdownFace } from "../net/clock";
+import { useCountdownFace, useCountdownPending } from "../net/clock";
 
 type Props = {
   /** The countdown phase's deadline on the server's clock. */
@@ -14,6 +14,8 @@ type Props = {
    * glancing up mid-conversation reads the corner, not the caption.
    */
   label: string;
+  /** The category of the round being counted into, so people can think ahead. */
+  upNext?: string | null;
   /**
    * The host's cancel. Absent on the phones, and absent on the two host screens
    * whose countdown is deliberately not cancellable — see `cancelStart` in
@@ -33,9 +35,8 @@ type Props = {
  * They are all the same moment, so they are all the same object; the phones get
  * it too, scaled by CSS and never by a second component.
  *
- * It carries no category. Nothing here can name one: the draw happens at the
- * whistle (see `tick` in shared/reduce.ts), so there is nothing to name until
- * the round is already running.
+ * A count into a round also names its category, from the running order fixed
+ * when voting closed.
  *
  * **It takes the deadline, not a number**, and works its own face out. Five
  * one-second numbers and then START, over a phase the audio makes longer than
@@ -44,12 +45,16 @@ type Props = {
  * seconds of the *phase* and is deliberately not what feeds this; see
  * `shared/countdown.ts`.
  */
-export function GetReady({ endsAt, offset, label, onStop, children }: Props) {
+export function GetReady({
+  endsAt, offset, label, upNext, onStop, children,
+}: Props) {
   const face = useCountdownFace(endsAt, offset);
   const start = face === "start";
+  // Hidden rather than absent, so the layout already has room for it.
+  const pending = useCountdownPending(endsAt, offset);
 
   return (
-    <div className="get-ready-pose">
+    <div className={pending ? "get-ready-pose get-ready-pose--pending" : "get-ready-pose"}>
       <div className="get-ready-card">
         <span className="get-ready-card__tab">{label}</span>
         {/* The caption goes when the count does: once the card says START it is
@@ -71,6 +76,12 @@ export function GetReady({ endsAt, offset, label, onStop, children }: Props) {
         >
           {start ? "START" : face}
         </span>
+        {upNext && (
+          <span className="get-ready-card__next">
+            <span className="get-ready-card__next-label">NEXT CATEGORY:</span>
+            {upNext}
+          </span>
+        )}
       </div>
       {/* No caption. It read "Un-ready for more time" and nobody needs telling:
           the Ready button they just pressed is still under their thumb, still

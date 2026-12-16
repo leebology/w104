@@ -67,14 +67,24 @@ export function HostPlaying({ room, endsAt, offset }: Props) {
       {/* Counted down locally against the server's absolute deadline; the
           server never broadcasts per-second ticks. */}
       <div className="timer-bar">
-        <span className="timer-bar__num">{formatClock(remaining)}</span>
+        <span
+          className="timer-bar__num timer-bar__num--fixed"
+          style={{ width: `${formatClock(room.settings.durationSec).length}ch` }}
+        >
+          {formatClock(remaining)}
+        </span>
         <div className="timer-track">
           <div className="timer-track__fill" style={{ width: `${fill * 100}%` }} />
         </div>
         <span className="timer-bar__label">
-          {room.paused !== null
-            ? `paused · ${remaining} of ${room.settings.durationSec} sec left`
-            : `${remaining} of ${room.settings.durationSec} sec left`}
+          {room.paused !== null && "paused · "}
+          <span
+            className="timer-bar__seconds"
+            style={{ width: `${String(room.settings.durationSec).length}ch` }}
+          >
+            {remaining}
+          </span>
+          {remaining === 1 ? " second left" : " seconds left"}
         </span>
       </div>
     </main>

@@ -12,7 +12,7 @@ import {
 import { MAX_ROUND_COUNT } from "./gamemodes";
 
 import {
-  pickCategory,
+  buildLineup,
   spentCategories,
   tallyVotes,
   voteBudget,
@@ -221,70 +221,54 @@ describe("ballotOf", () => {
   });
 });
 
-describe("pickCategory", () => {
-  const votes: VoteMap = { p0: { song: 3 }, p1: { movie: 1 } };
-  // song weighs 3, movie weighs 1, so the cumulative edge is at 0.75.
+describe("buildLineup", () => {
+  const options = ["a", "b", "c", "d", "e"];
+  const totals = { b: 5, d: 3, a: 1 };
+  const picks = (slots: { pick: string }[]) => slots.map((s) => s.pick);
 
-  test("a low roll lands in the heavy category", () => {
-    expect(pickCategory(votes, [], 0, POOL)).toBe("song");
-    expect(pickCategory(votes, [], 0.74, POOL)).toBe("song");
-  });
-
-  test("a roll past the edge lands in the light category", () => {
-    expect(pickCategory(votes, [], 0.75, POOL)).toBe("movie");
-    expect(pickCategory(votes, [], 0.99, POOL)).toBe("movie");
-  });
-
-  test("a roll of exactly 1 does not fall off the end", () => {
-    expect(pickCategory(votes, [], 1, POOL)).toBe("movie");
-  });
-
-  test("proportions hold across the whole roll space", () => {
-    let song = 0;
-    for (let i = 0; i < 1000; i++) {
-      if (pickCategory(votes, [], i / 1000, POOL) === "song") song += 1;
-    }
-    expect(song).toBe(750);
-  });
-
-  test("a spent category is never drawn again", () => {
-    // song is spent, so every roll must land on movie even though song
-    // carries three quarters of the vote.
-    for (const roll of [0, 0.25, 0.5, 0.75, 0.99]) {
-      expect(pickCategory(votes, ["song"], roll, POOL)).toBe("movie");
+  test("plays the most voted options, least popular of them first", () => {
+    for (let i = 0; i < 20; i++) {
+      const slots = buildLineup({ options, totals, rounds: 3, roll: i / 20 });
+      expect(picks(slots)).toEqual(["a", "d", "b"]);
     }
   });
 
-  test("shares recalculate once a category is spent", () => {
-    const three: VoteMap = { p0: { song: 2, movie: 1, "car make/model": 1 } };
-    // With song spent the pool is movie:1 car make/model:1 — an even split
-    // at 0.5.
-    expect(pickCategory(three, ["song"], 0.49, POOL)).toBe("movie");
-    expect(pickCategory(three, ["song"], 0.51, POOL)).toBe("car make/model");
+  test("unvoted options fill a short list, ahead of anything voted", () => {
+    const slots = buildLineup({ options, totals: { b: 2 }, rounds: 3, roll: 0.4 });
+    expect(slots[2]!.pick).toBe("b");
+    expect(new Set(picks(slots)).size).toBe(3);
   });
 
-  test("once the voted categories are spent it draws from the unvoted ones", () => {
-    const drawn = pickCategory(votes, ["song", "movie"], 0, POOL);
-    expect(drawn).toBe(POOL.find((c) => c !== "song" && c !== "movie"));
-    expect(["song", "movie"]).not.toContain(drawn);
+  test("ties and unvoted fills vary with the roll", () => {
+    const first = new Set<string>();
+    for (let i = 0; i < 50; i++) {
+      first.add(buildLineup({ options, totals: {}, rounds: 1, roll: i / 50 })[0]!.pick);
+    }
+    expect(first.size).toBeGreaterThan(1);
   });
 
-  test("the unvoted fallback is uniform, not weighted", () => {
-    // 8 categories remain after song and movie are spent; a roll of 0.5 lands
-    // on the 5th of them (indices 0-7, edge at 4/8 = 0.5). Derived from the
-    // live pool rather than hardcoded, so resizing the pool moves the
-    // expectation with it.
-    const remaining = POOL.filter((c) => c !== "song" && c !== "movie");
-    const mid = remaining.length / 2;
-    expect(pickCategory(votes, ["song", "movie"], 0.5, POOL)).toBe(remaining[mid]);
+  test("skips categories already played", () => {
+    const slots = buildLineup({ options, totals, rounds: 2, spent: ["b"], roll: 0.2 });
+    expect(picks(slots)).toEqual(["a", "d"]);
   });
 
-  test("no votes at all still yields a category", () => {
-    expect(POOL).toContain(pickCategory({}, [], 0.5, POOL));
+  test("goes round again when there are fewer options than rounds", () => {
+    const slots = buildLineup({ options: ["a", "b"], totals: { b: 1 }, rounds: 3, roll: 0.3 });
+    expect(picks(slots)).toEqual(["b", "a", "b"]);
   });
 
-  test("an all-spent pool falls back rather than throwing", () => {
-    expect(POOL).toContain(pickCategory(votes, [...POOL], 0.5, POOL));
+  test("a random win is played on a category not otherwise listed", () => {
+    for (let i = 0; i < 50; i++) {
+      const slots = buildLineup({
+        options: [...options, RANDOM_CATEGORY],
+        totals: { [RANDOM_CATEGORY]: 9, b: 5 },
+        rounds: 2,
+        roll: i / 50,
+      });
+      expect(picks(slots)).toEqual(["b", RANDOM_CATEGORY]);
+      expect(options).toContain(slots[1]!.category);
+      expect(slots[1]!.category).not.toBe("b");
+    }
   });
 });
 
@@ -296,53 +280,6 @@ describe("the random option", () => {
     expect(CATEGORIES as readonly string[]).not.toContain(RANDOM_CATEGORY);
     expect(BALLOT).toContain(RANDOM_CATEGORY);
     expect(BALLOT[BALLOT.length - 1]).toBe(RANDOM_CATEGORY);
-  });
-
-  test("random is never itself drawn", () => {
-    const votes: VoteMap = { p0: { [RANDOM_CATEGORY]: 5 } };
-    for (let i = 0; i < 100; i++) {
-      expect(pickCategory(votes, [], i / 100, POOL)).not.toBe(RANDOM_CATEGORY);
-    }
-  });
-
-  test("an all-random room draws uniformly over the whole pool", () => {
-    const votes: VoteMap = { p0: { [RANDOM_CATEGORY]: 3 } };
-    // One segment covering the whole roll space, so the conditional position
-    // inside it *is* the roll — every category has to come up.
-    const drawn = new Set<string>();
-    for (let i = 0; i < 1000; i++) drawn.add(pickCategory(votes, [], i / 1000, POOL));
-    expect(drawn.size).toBe(POOL.length);
-  });
-
-  test("it never draws a spent category", () => {
-    const votes: VoteMap = { p0: { [RANDOM_CATEGORY]: 2 } };
-    for (let i = 0; i < 200; i++) {
-      expect(pickCategory(votes, ["song", "movie"], i / 200, POOL)).not.toBe("song");
-    }
-  });
-
-  test("it competes as an ordinary weight", () => {
-    // song 1, random 3 — the segments are [0, .25) and [.25, 1), so three
-    // quarters of the roll space goes to a uniform draw.
-    const votes: VoteMap = { p0: { song: 1, [RANDOM_CATEGORY]: 3 } };
-    expect(pickCategory(votes, [], 0.24, POOL)).toBe("song");
-    let song = 0;
-    for (let i = 0; i < 1000; i++) {
-      if (pickCategory(votes, [], i / 1000, POOL) === "song") song += 1;
-    }
-    // 250 rolls land in song's own segment, plus random's share of the
-    // uniform draw it hands off to — one tenth of the remaining 750.
-    expect(song).toBeGreaterThan(250);
-    expect(song).toBeLessThan(400);
-  });
-
-  test("the handoff is uniform, not a fixed pick", () => {
-    // A roll at the bottom of random's segment and one at the top must land on
-    // different categories, or the second stage is ignoring where the roll
-    // actually fell and every random win draws the same thing.
-    const votes: VoteMap = { p0: { [RANDOM_CATEGORY]: 1 } };
-    expect(pickCategory(votes, [], 0, POOL)).toBe(POOL[0]);
-    expect(pickCategory(votes, [], 0.999, POOL)).toBe(POOL[POOL.length - 1]);
   });
 
   test("random votes count toward the shares the room is shown", () => {

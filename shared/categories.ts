@@ -60,7 +60,7 @@ export const CATEGORY_POOL: readonly PoolEntry[] = [
   "famous woman",
   "country",
   "color",
-  "cereal brand",
+  "cereal",
   "job",
   "US president",
   "town in Massachusetts",
@@ -80,7 +80,7 @@ export const CATEGORY_POOL: readonly PoolEntry[] = [
   "Disney character",
   "island",
   "pasta shape",
-  "capital city",
+  "foreign city",
   "Olympic event",
   "candy brand",
   "Disney villain",
@@ -89,7 +89,6 @@ export const CATEGORY_POOL: readonly PoolEntry[] = [
   "insect",
   "3-digit number",
   "alcohol brand",
-  "Boston T stop",
   "university",
   "person born before 1900",
   "square on a Monopoly board",
@@ -125,7 +124,8 @@ export const CATEGORIES: readonly string[] = CATEGORY_POOL.filter(
  * the pool.
  *
  * A vote for it is a vote for the draw itself rather than for a subject: if it
- * wins, `pickCategory` spends its win on a uniform draw over whatever is left.
+ * makes the running order, `buildLineup` gives that round a category that did
+ * not otherwise make it.
  * It is never drawn, never spent and never named on a round — which is exactly
  * why it is kept out of the pool. Everything that reads a ballot as "the things
  * a round can be about" — the draw's pool, `spentCategories`, the archive's
@@ -143,7 +143,7 @@ export const RANDOM_CATEGORY = "random";
  *
  * **`size` is `max(BALLOT_SIZE, roundCount)`, not `BALLOT_SIZE`.** The draw
  * spends one category per round and never repeats, so a ten-round match on an
- * eight-card ballot would run out and fall through `pickCategory`'s last-resort
+ * eight-card ballot would run out and fall through `pickCategory`'s repeat
  * guard into a repeat. Growing the ballot for the long matches keeps that guard
  * unreachable, which is the property the old ten-against-`MAX_ROUND_COUNT`-ten
  * arrangement had. Every ordinary match is eight.

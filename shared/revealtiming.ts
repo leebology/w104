@@ -68,3 +68,21 @@ export function clampLineMs(ms: number): number {
   if (!Number.isFinite(ms)) return REVEAL_TIMING.LINE_INTERVAL;
   return Math.max(MIN_LINE_MS, Math.min(MAX_LINE_MS, Math.round(ms)));
 }
+
+/**
+ * The closed category vote, in the order the room watches it. The five-second
+ * countdown starts only once all of this has played.
+ */
+export const LINEUP_TIMING = {
+  /** Every category, ranked. */
+  RANKINGS: 6_000,
+  /** The rest slide off and the finalists even out. */
+  CLEAR: 2_000,
+  /** The round badges arrive. */
+  BADGES: 2_000,
+  /** "1ST ROUND" lights up and is left to be read. */
+  FIRST_LIT: 1_000,
+} as const;
+
+export const LINEUP_REVEAL_MS =
+  LINEUP_TIMING.RANKINGS + LINEUP_TIMING.CLEAR + LINEUP_TIMING.BADGES + LINEUP_TIMING.FIRST_LIT;

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { formatClock, useRemaining } from "../../net/clock";
-import { prefersReducedMotion } from "../../reveal";
 import {
   boardCards,
   customTextShares,
@@ -11,10 +10,12 @@ import type { BoardEntry, PoolCard } from "../../../shared/customCategories";
 import { tallyVotes } from "../../../shared/voting";
 import { isWaiting } from "../../../shared/bots";
 import { seatedPlayers } from "../../../shared/waiting";
-import { currentRound } from "../../../shared/state";
+import { upNextCategory, currentRound } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { VOTING_MS } from "../../../shared/reduce";
 import { RoomChip } from "../../components/RoomChip";
+import { ClosedBoard } from "../../components/ClosedBoard";
+import { RoundBadges } from "../../components/RoundBadges";
 import { GetReady } from "../../components/GetReady";
 import { roomStore } from "../../net/room";
 import { TIMING, useCreatingTransition } from "../../transition";
@@ -212,83 +213,24 @@ function HostVotingCustomClosed({
   // (see `mergeBoard`) and one chance in the draw, so a per-card share would
   // report a certainty as two halves of itself.
   const shares = customTextShares(pool, room.votes);
-  // The same ten (or fewer) cards the open board just had on it, so the
-  // "leave" beat has a shape to leave from — merged, which is the one thing
-  // that changes about the board at the close.
+  // The open board's ten (or fewer), merged, plus any card that made the
+  // running order without being among them.
+  const roundOf = (text: string) => room.lineup.findIndex((slot) => slot.pick === text);
   const { shown } = boardCards(pool, totals);
-  const merged = mergeBoard(shown, totals);
-  // `mergeBoard` preserves `boardCards`' ranking and `sort` is stable, so ties
-  // keep the board order they arrived in rather than needing a second key.
-  const survivors = merged
-    .filter((e) => (shares[e.text] ?? 0) > 0)
-    .sort((a, b) => (shares[b.text] ?? 0) - (shares[a.text] ?? 0));
-  const zeroCards = merged.filter((e) => (shares[e.text] ?? 0) === 0);
-
-  // Computed once at mount, matching `PlayerScoring`'s own reveal — this
-  // component is a fresh mount every time voting closes, so there is never a
-  // stale reading to worry about.
-  const [reduced] = useState(prefersReducedMotion);
-
-  // The board sits still for a beat before it starts moving at all — long
-  // enough for the room to look up from their phones at the TV before the
-  // cards they didn't vote for vanish out from under them. 3s, not 1s: at
-  // 1s the leave and the reflow both read as an instant cut rather than
-  // something the room had a chance to see coming.
-  const LOOK_UP_MS = 3000;
-
-  // How long the zero-vote row takes to actually fade out, once it starts —
-  // shared by the CSS keyframe (`cardLeave`) and the timer that unmounts the
-  // row once the fade has had time to finish.
-  const LEAVE_MS = 600;
-
-  // The reflow: survivors mount at equal flex-grow and are pushed to their final
-  // share after the look-up beat, so `.host-voting--closed .vote-card`'s
-  // transition has something to animate from. Skipped under reduced motion —
-  // cards land at their settled share on the very first frame instead.
-  const [grown, setGrown] = useState(reduced);
-  useEffect(() => {
-    if (reduced) return;
-    const t = setTimeout(() => setGrown(true), LOOK_UP_MS);
-    return () => clearTimeout(t);
-  }, [reduced]);
-
-  // Zero-vote cards start fading only once the look-up beat is over — the
-  // `--leaving` class used to ride on the card from the very first frame, so
-  // the fade actually played out (and finished) while the room was still
-  // arriving at the screen, well before `zeroGone` ever unmounted them.
-  // `leaving` is the flag that actually starts the animation; `zeroGone`
-  // removes the row from the DOM only once that animation has had time to
-  // finish.
-  const [leaving, setLeaving] = useState(reduced);
-  useEffect(() => {
-    if (reduced || zeroCards.length === 0) return;
-    const t = setTimeout(() => setLeaving(true), LOOK_UP_MS);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const [zeroGone, setZeroGone] = useState(reduced);
-  useEffect(() => {
-    if (reduced || zeroCards.length === 0) return;
-    const t = setTimeout(() => setZeroGone(true), LOOK_UP_MS + LEAVE_MS);
-    return () => clearTimeout(t);
-    // Runs once per mount: this is a fresh component every time voting
-    // closes, so there is exactly one "leave" beat to play.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // S = min(140ms, 2200 / cards), so the whole reveal — the look-up beat plus
-  // the stagger — lands inside ~3.8s, comfortably inside the 5-second
-  // countdown already running.
-  const stagger = Math.min(140, 2200 / Math.max(1, survivors.length));
-
-  // The deadline force-closes voting regardless of readiness, so a board of
-  // nothing but zero-vote cards is reachable — the whole `shown` set leaves,
-  // and only once it has (or there was never anything to leave) does the
-  // room learn nobody voted. Waiting on `zeroGone` here is what lets the
-  // "everyone blank" board clear itself before the message lands, rather
-  // than the message and the leaving cards fighting for the same frame.
-  const showNoVotes = survivors.length === 0 && (zeroGone || zeroCards.length === 0);
+  const offBoard = pool.filter(
+    (c) => roundOf(c.text) >= 0 && !shown.some((s) => s.text === c.text),
+  );
+  // Strongest first. Ties sit in the order the badges rank them.
+  const cards = mergeBoard([...shown, ...offBoard], totals)
+    .sort((a, b) => b.votes - a.votes || roundOf(b.text) - roundOf(a.text))
+    .map((entry, i) => ({
+      key: entry.text,
+      finalist: roundOf(entry.text) >= 0,
+      share: shares[entry.text] ?? 0,
+      node: (
+        <ResultCard entry={entry} room={room} share={shares[entry.text] ?? 0} chipIndex={i} />
+      ),
+    }));
 
   return (
     <main className="screen screen--host host-voting host-voting--custom host-voting--closed">
@@ -309,64 +251,16 @@ function HostVotingCustomClosed({
           slack and pinning the card to the bottom edge. */}
       <div className="host-voting__stage">
         <div className="host-voting__result">
-          {showNoVotes ? (
-            // Say nothing about which category — the draw itself hasn't
-            // happened yet.
-            <p className="host-voting__no-votes">
-              No one voted — the room gets a random category.
-            </p>
-          ) : (
-            <>
-              {survivors.length > 0 && (
-                // One row, one card size — see `.host-voting__row--all`. Two
-                // cards on the same chance are drawn the same however far down
-                // the order they sit; only the width says anything.
-                <div className="host-voting__row host-voting__row--all">
-                  {survivors.map((entry, i) => (
-                    <ResultCard
-                      key={entry.text}
-                      entry={entry}
-                      room={room}
-                      share={shares[entry.text] ?? 0}
-                      // Equal share before the reflow, never 0 — see the same
-                      // line in `HostVoting.tsx`: `.vote-card` is `flex: 1 1 0`,
-                      // so a grow of 0 collapses the card onto its `min-width`.
-                      flexGrow={grown ? shares[entry.text] ?? 0 : 1}
-                      chipIndex={i}
-                      stagger={stagger}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {!zeroGone && zeroCards.length > 0 && (
-                // The pack pill goes with them — it never renders here at all,
-                // since this is a fresh mount and it was never part of it.
-                <div className="host-voting__row host-voting__row--leaving">
-                  {zeroCards.map((entry) => (
-                    <div
-                      key={entry.text}
-                      className={
-                        "vote-card vote-card--custom vote-card--zero" +
-                        (leaving ? " vote-card--leaving" : "")
-                      }
-                    >
-                      <span className="vote-card__name">{entry.text}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+          <ClosedBoard cards={cards} />
         </div>
 
-        {/* Nothing here names the drawn category — the draw happens at the
-            whistle. No Stop button, same reasoning as the stock reveal. */}
+        {/* No Stop button, same reasoning as the stock reveal. */}
         <div className="host-voting__countdown">
           <GetReady
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
           />
         </div>
       </div>
@@ -387,14 +281,12 @@ function HostVotingCustomClosed({
  * learns the more interesting fact that two of them wrote the same thing.
  */
 function ResultCard({
-  entry, room, share, flexGrow, chipIndex, stagger,
+  entry, room, share, chipIndex,
 }: {
   entry: BoardEntry;
   room: RoomState;
   share: number;
-  flexGrow: number;
   chipIndex: number;
-  stagger: number;
 }) {
   // Distinct authors, in board order. `null` is the house, and one house card
   // is as much as the room needs telling — nothing distinguishes a second.
@@ -404,7 +296,8 @@ function ResultCard({
   }
 
   return (
-    <div className="vote-card vote-card--custom" style={{ flexGrow }}>
+    <div className="vote-card vote-card--custom">
+      <RoundBadges lineup={room.lineup} pick={entry.text} />
       <div className="vote-card__top">
         {/* Reserved from the first frame — `animation-fill-mode: both` on
             `.author-chip` holds its 0%/opacity-0 frame for the whole delay,
@@ -421,7 +314,7 @@ function ResultCard({
                   // Staggered within the card as well as across the board, so a
                   // merged pair pops one after the other rather than as one
                   // wider chip nobody saw arrive.
-                  style={{ animationDelay: `${420 + (chipIndex + i) * stagger}ms` }}
+                  style={{ animationDelay: `${420 + (chipIndex + i) * 100}ms` }}
                 >
                   {id === null ? (
                     "HOUSE CARD"

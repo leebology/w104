@@ -1,9 +1,10 @@
 import { scoreRound, normalize } from "./scoring";
 import type { Results } from "./scoring";
 import { clampLineMs, rowKey, withSelfStrikes } from "./reveal";
+import { LINEUP_REVEAL_MS } from "./revealtiming";
 import { NO_SELF_MARKS, toggleMark } from "./selfstrike";
 import { placeRound } from "./standings";
-import { matchComplete, preRoundPhase } from "./state";
+import { matchComplete, preRoundPhase, upNextCategory } from "./state";
 import type { Entry, MatchSettings, Player, PlayerId, Room, RoundSummary } from "./state";
 import { BALLOT_SIZE, CATEGORIES, ballotOf, buildBallot, votableBallot } from "./categories";
 import { avatarAvailable, avatarFor } from "./avatars";
@@ -15,13 +16,13 @@ import {
   WRITE_MS,
   buildDeal,
   buildPool,
-  pickCustomCategory,
   quotaOfRoom,
   seedRoll,
   writersOf,
   voteBudgetFor,
 } from "./customCategories";
-import { pickCategory, spentCategories, voteBudget, votesSpent } from "./voting";
+import { buildLineup, spentCategories, tallyVotes, voteBudget, votesSpent } from "./voting";
+import type { LineupSlot } from "./voting";
 import { MAX_TEAM_NAME_LEN, TEAM_COLORS, assignStragglers, balanceTeams, makeTeams, rosterOf, teamsEnabled } from "./teams";
 import type { ScorerId, TeamId } from "./teams";
 import { MIN_TEAM_COUNT } from "./gamemodes";
@@ -530,23 +531,57 @@ function closeCreating(room: Room, now: number, roll: number): Room {
 }
 
 /**
- * Closing voting hands the clients authorship. It is the reveal, so it happens
- * once, on the way out of `voting`, and never on any earlier edge.
+ * Closing voting hands the clients authorship, and fixes the running order. It
+ * is the reveal, so it happens once, on the way out of `voting`, and never on
+ * any earlier edge.
  */
-function closeVoting(room: Room, now: number): Room {
+function closeVoting(room: Room, now: number, roll: number): Room {
   return {
     ...room,
-    phase: { name: "countdown", endsAt: now + COUNTDOWN_MS, to: "playing" },
+    // The results play first; the card counts the last `COUNTDOWN_MS`.
+    phase: { name: "countdown", endsAt: now + LINEUP_REVEAL_MS + COUNTDOWN_MS, to: "playing" },
+    lineup: lineupFor(room, roll),
     authorsRevealed: customEnabled(room.settings) ? true : room.authorsRevealed,
   };
 }
 
-/** The round's category, from whichever pool this match is playing. */
-function drawCategory(room: Room, roll: number): string {
+/**
+ * The match's running order, from whichever pool it is playing. Indexed by
+ * round: anything already played leads it, so a list decided mid-match (only a
+ * view jump can) still lines up with `history`.
+ */
+function lineupFor(room: Room, roll: number): LineupSlot[] {
+  const spent = spentCategories(room);
+  // At least one round, so a jump past the end of the match still draws.
+  const rounds = Math.max(1, room.settings.roundCount - room.history.length);
+  const tally = tallyVotes(room.votes);
+  let options: readonly string[] = votableBallot(room);
+  let totals = tally;
   if (customEnabled(room.settings) && room.pool) {
-    return pickCustomCategory(room.pool, room.votes, spentCategories(room), roll);
+    // Keyed by text: two cards reading the same thing are one category.
+    totals = {};
+    for (const card of room.pool) {
+      totals[card.text] = (totals[card.text] ?? 0) + (tally[card.id] ?? 0);
+    }
+    options = Object.keys(totals);
   }
-  return pickCategory(room.votes, spentCategories(room), roll, ballotOf(room));
+  return [
+    ...spent.map((category) => ({ pick: category, category })),
+    ...buildLineup({ options, totals, rounds, spent, roll }),
+  ];
+}
+
+/**
+ * The round's category. The fallback covers a round with no running order: a
+ * view jump that never passed through voting, or a room stored before the
+ * order existed.
+ */
+function drawCategory(room: Room, roll: number): string {
+  return (
+    upNextCategory(room) ??
+    lineupFor(room, roll)[room.history.length]?.category ??
+    room.category
+  );
 }
 
 /**
@@ -625,7 +660,9 @@ function settle(room: Room, now: number): Room {
   }
 
   if (phase.name === "voting") {
-    return everyoneReady(room, readyFloor(room)) ? closeVoting(room, now) : room;
+    return everyoneReady(room, readyFloor(room))
+      ? closeVoting(room, now, seedRoll(room.code, now))
+      : room;
   }
 
   if (phase.name === "scoring") {
@@ -878,9 +915,17 @@ function jumpTo(room: Room, to: ViewId, now: number, roll: number): Room {
         ...staged,
         // Forced, not cleared — see the note above.
         players: staged.players.map((p) => ({ ...p, ready: true })),
+        // A jump into a round's countdown never passed through voting, so it
+        // has to decide the order the card is about to name.
+        ...(to === "countdownToPlaying" && upNextCategory(staged) === null
+          ? { lineup: lineupFor(staged, roll) }
+          : {}),
         phase: {
           name: "countdown",
-          endsAt: now + COUNTDOWN_MS,
+          // A round-one countdown is the closed vote, results and all.
+          endsAt:
+            now + COUNTDOWN_MS +
+            (to === "countdownToPlaying" && staged.history.length === 0 ? LINEUP_REVEAL_MS : 0),
           to:
             to === "countdownToCreating"
               ? "creating"
@@ -1157,7 +1202,7 @@ function apply(room: Room, ev: RoomEvent): Room {
       // natural close does — `closeVoting` is the one place that flag flips.
       if (from === "voting") {
         return {
-          ...closeVoting(room, ev.now),
+          ...closeVoting(room, ev.now, seedRoll(room.code, ev.now)),
           players: room.players.map(forceReady),
         };
       }
@@ -1195,6 +1240,9 @@ function apply(room: Room, ev: RoomEvent): Room {
         // Abandoning back to the room abandons the match, and the votes
         // belonged to a match that no longer exists.
         votes: back.name === "lobby" ? {} : room.votes,
+        // Only a between-rounds cancel keeps the order: the others step back
+        // past the close that decided it.
+        lineup: back.name === "standings" ? room.lineup : [],
       };
     }
 
@@ -1618,6 +1666,7 @@ function apply(room: Room, ev: RoomEvent): Room {
           // means — a room stepping back and forward again is a new vote, not
           // a rerun of the one it abandoned.
           ballot: [],
+          lineup: [],
           paused: null,
           drafts: {},
           cursors: {},
@@ -1653,6 +1702,7 @@ function apply(room: Room, ev: RoomEvent): Room {
         history: [],
         votes: {},
         ballot: [],
+        lineup: [],
         teams: [],
         paused: null,
         drafts: {},
@@ -1812,6 +1862,7 @@ function tick(room: Room, now: number, roll: number): Room {
         // A custom match writes its own and never reads this one. See
         // `drawBallot` for why it is drawn here and not when the count opened.
         ballot: phase.to === "creating" ? room.ballot : drawBallot(room, now),
+        lineup: [],
         // Load-bearing, not housekeeping: `ready` means "has a team" on this
         // side of the edge and "votes spent" (or "every slot committed") on
         // the other.
@@ -1836,10 +1887,7 @@ function tick(room: Room, now: number, roll: number): Room {
       // below happens here rather than earlier: a cancelled countdown must cost
       // nothing to undo. See `admitWaiting`.
       ...admitWaiting(room),
-      // Drawn here and nowhere else. Doing it at the whistle rather than when
-      // the countdown opens means there is no window in which a cancelled
-      // countdown could re-roll it, and nothing on the countdown screen can
-      // leak it.
+      // Read off the running order fixed at the close of voting.
       category: drawCategory(room, roll),
       phase: { name: "playing", endsAt: now + room.settings.durationSec * 1_000 },
     };
@@ -1850,7 +1898,7 @@ function tick(room: Room, now: number, roll: number): Room {
   if (phase.name === "voting" && now >= phase.endsAt) {
     // The global deadline closes voting into the same countdown the other two
     // triggers open, so a round always starts the same way.
-    return closeVoting(room, now);
+    return closeVoting(room, now, roll);
   }
   if (phase.name === "playing" && now >= phase.endsAt) {
     return { ...room, phase: { name: "timesup", endsAt: now + TIMESUP_MS } };

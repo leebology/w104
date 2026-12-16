@@ -332,7 +332,7 @@ export function PlayerScoring({
 
       <div className="player-scoring__footer">
         {/* The same mechanic as the lobby and standings: everyone ready moves
-            the room on with no host action. The host's Standings button still
+            the room on with no host action. The host's Continue button still
             works, and still overrides a room that is only half ready. */}
         <button
           type="button"

@@ -14,8 +14,9 @@ per-round timer from 15 seconds to 10 minutes. **Out of the box it is three
 rounds of three minutes, teams off, built-in categories** — the defaults live
 in `shared/categories.ts` and `shared/gamemodes.ts`. The category is no longer
 fixed: up front, the room votes once on a ballot of **8 categories drawn per
-match from `CATEGORY_POOL`**, and each round draws from that ballot weighted by
-vote share, spending a category once it has been played. This match structure and the voting phase have
+match from `CATEGORY_POOL`**. When voting closes the most-voted categories
+become the running order, **least popular first**, so the favourite is the last
+round. This match structure and the voting phase have
 landed — see `docs/superpowers/specs/2026-07-26-match-structure-design.md` and
 `docs/superpowers/specs/2026-07-26-category-voting-design.md`. The long
 product wishlist (`Project W-104.md`, untracked) is deliberately *not* built —
@@ -237,10 +238,12 @@ replaced wholesale on each `state` push; every client action is a *request*.
   `history.length + 1`. A stored counter would have to increment when an
   inter-round countdown opens and decrement when it is cancelled; history only
   grows, and only at `showStandings`, so deriving makes a cancel a real no-op.
-- **The round's category is drawn at the whistle, never earlier.** Drawing when
-  the countdown opens would let a cancelled countdown re-roll it and would let
-  the countdown screen leak it. Randomness enters via the tick's `roll` so
-  `reduce` stays pure.
+- **The running order is fixed when voting closes** (`Room.lineup`, built by
+  `buildLineup` in `shared/voting.ts` for both pools). The top `roundCount`
+  options are played in reverse order of votes; ties and unvoted fills are
+  random. It is public: the TV badges each card with its round, and every
+  countdown into a round names its category. `room.category` is still only set
+  at the whistle. Randomness enters via a `roll` so `reduce` stays pure.
 - **`Room.history` holds aggregates only, never words.** It rides in
   `RoomState`, so an `entries` field on `RoundSummary` would leak every past
   round to every socket — the same boundary `toRoomState` exists to hold.
@@ -249,7 +252,7 @@ replaced wholesale on each `state` push; every client action is a *request*.
   is the `BALLOT_SIZE` of them this match votes between, drawn by `buildBallot`
   at the tick that opens `voting` and cleared by `backToLobby`. Drawn *there*
   rather than when the countdown opens, for the reason the category itself is
-  drawn at the whistle: otherwise cancelling and readying again re-rolls it
+  fixed when voting closes: otherwise cancelling and readying again re-rolls it
   until the room likes the ballot. Two entries are **templates** resolved at
   draw time (a random letter, a random colour), so one slot is a different round
   every match.
@@ -259,23 +262,19 @@ replaced wholesale on each `state` push; every client action is a *request*.
   that draws it, and the lobby — and every reader has to answer *something*.
   The fallback is a pure function of the room code, so the server and every
   phone reach the same ballot without it being broadcast first.
-- **The ballot is sized `max(BALLOT_SIZE, roundCount)`.** The draw spends one
-  category per round and never repeats, so a ten-round match on an eight-card
-  ballot would fall through `pickCategory`'s last-resort guard into a repeat.
+- **The ballot is sized `max(BALLOT_SIZE, roundCount)`.** A match plays one
+  category per round and never repeats, so a ten-round match needs ten.
   Every ordinary match is eight.
 - **`random` is on the ballot, never in the pool.** `votableBallot(room)` is
   `ballotOf(room) + RANDOM_CATEGORY`, and only that is what `castVote` accepts,
-  what the two voting grids render, what `voteShares` breaks ties by and what
+  what the two voting grids render, what `voteShares` breaks remainder ties by and what
   the archive snapshots. `ballotOf` stays "the things a round can be about", so
   the draw's pool, `spentCategories`, `playedCategories` and the round header
   need no guard against it. **`voteShares`/`sharesOf` no longer default their
   `order`** — a default would have been some *other* room's ballot, which gives
   every category on this one an index of -1 and floats them all to the front of
-  every tie. If `random` wins the weighted draw it
-  is spent on a uniform draw over what is left — `weightedPick` returns *where
-  in the winning segment* the roll landed, which is itself uniform, so one
-  `roll` still pays for both stages and `reduce` keeps its single source of
-  randomness per tick.
+  every tie. If `random` makes the
+  running order, its round is given a category that did not otherwise make it.
 - **Settings are validated against the active mode's descriptors, never against
   loose constants.** `shared/gamemodes.ts` is the single source of truth for
   which settings a mode exposes and what their bounds are; `setSettings`
@@ -593,7 +592,7 @@ slots, those become a pool of **author-blind** cards, and each player is dealt
   many cards each person writes, `voteBudgetFor()` how many votes they get,
   `exposureFor` how many hands a card appears in. `buildPool` turns drafts into
   cards, `buildDeal` turns the pool into hands, `boardCards`/`customShares`/
-  `pickCustomCategory` do the board and the draw. Pure, so it tests under the
+  `buildLineup` in `voting.ts` do the board and the running order. Pure, so it tests under the
   existing `shared/**/*.test.ts` glob.
 - **`buildDeal`'s exposure is EXACT, not ±1, and no filter may ever be added to
   its walk.** Equal exposure is the only thing making the vote fair — a card seen
@@ -623,7 +622,7 @@ slots, those become a pool of **author-blind** cards, and each player is dealt
 - **The rules bend at 1–2 players rather than falling back to the stock pool.**
   A room that small cannot satisfy never-own-card, so it does not try. See the
   spec's §3.4 — the design brief's "2 players" row is superseded.
-- **Identical texts merge at the draw and at the close — never while voting is
+- **Identical texts merge in the running order and at the close — never while voting is
   open.** Two people writing the same category get two cards in the deal, two
   tiles to vote on and two tallies on the open board: the hands are dealt per
   card, and a board that had already merged them would tell the room two people
@@ -632,7 +631,7 @@ slots, those become a pool of **author-blind** cards, and each player is dealt
   author**, so nothing is hidden — the reveal is already up by then, and the room
   learns the more interesting fact that two of them wrote it. The share is
   therefore keyed by text (`customTextShares`), on the TV *and* on the phone's
-  recap: `pickCustomCategory` sums by text, so a per-card figure reported a
+  recap: the running order sums by text, so a per-card figure reported a
   certainty as two halves of itself. `sharesOf` in `shared/voting.ts` is the
   largest-remainder arithmetic both keyings share — two roundings of the same
   votes that disagreed by a point would put the TV and the phones on different
@@ -965,6 +964,12 @@ a screen doing its own arithmetic is a screen that can get it wrong.
 `useRemaining` is whole seconds of the phase and is deliberately not what feeds
 it; the voting screens still use it for their own clock, which is a real seconds
 clock.
+
+**The countdown out of the vote is longer than the others**, by
+`LINEUP_REVEAL_MS`: the results play first (rankings, the rest slide off, round
+badges, "1ST ROUND" lights) and `GetReady` stays hidden until `COUNTDOWN_MS` is
+left. `LINEUP_TIMING` in `shared/revealtiming.ts` is the schedule, and
+`ClosedBoard` positions the cards for it.
 
 **The closed category vote is the one screen the card is laid out on rather than
 posed over** (`.host-voting__countdown`), and it is the exception that states the
