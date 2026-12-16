@@ -49,6 +49,8 @@ describe("toRoomState", () => {
       "cursors",
       "history",
       "hostId",
+      // The running order. Every countdown names the next round from it.
+      "lineup",
       // Public on purpose: every screen showing the round timer has to know it
       // is held, or it counts down to a deadline the server stopped
       // maintaining and sits on 0:00. It leaks nothing — the pause is already
@@ -100,6 +102,7 @@ describe("toRoomState", () => {
       history: [],
       votes: {},
       ballot: [],
+      lineup: [],
       teams: [],
       configuring: false,
       paused: null,

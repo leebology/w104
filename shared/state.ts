@@ -6,7 +6,7 @@ import type { Hand, PoolCard, SlotState } from "./customCategories";
 import { DEFAULT_MODE, defaultSettings } from "./gamemodes";
 import type { CategorySource, GameModeId } from "./gamemodes";
 import type { SelfMarks } from "./selfstrike";
-import type { VoteMap } from "./voting";
+import type { LineupSlot, VoteMap } from "./voting";
 import type { ScorerId, Team, TeamId } from "./teams";
 import { teamsEnabled } from "./teams";
 
@@ -206,6 +206,12 @@ export type Room = {
    */
   ballot: string[];
   /**
+   * The running order, one entry per round, decided when voting closes. Empty
+   * before that. Public: the results screen badges it and every countdown
+   * names the round about to be played.
+   */
+  lineup: LineupSlot[];
+  /**
    * This match's teams, or empty when teams are off. Built when the room
    * enters the `teams` phase and torn down by `backToLobby`.
    *
@@ -360,6 +366,7 @@ export function createRoom(code: string, now: number): Room {
     // Drawn when voting opens, not here: "chosen randomly each game" means the
     // ballot belongs to a match, and a room outlives several.
     ballot: [],
+    lineup: [],
     teams: [],
     history: [],
     lastActivityAt: now,
@@ -424,6 +431,14 @@ export function currentRound(view: MatchView): number {
 /** Whether every round of the match has been played and banked. */
 export function matchComplete(view: MatchView): boolean {
   return view.history.length >= view.settings.roundCount;
+}
+
+/**
+ * The category of the round about to be played, or null if no running order
+ * has been decided for it.
+ */
+export function upNextCategory(view: Pick<Room, "history" | "lineup">): string | null {
+  return view.lineup[view.history.length]?.category ?? null;
 }
 
 /**

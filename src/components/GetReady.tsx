@@ -14,6 +14,10 @@ type Props = {
    * glancing up mid-conversation reads the corner, not the caption.
    */
   label: string;
+  /** The category of the round being counted into, so people can think ahead. */
+  upNext?: string | null;
+  /** Holds `upNext` back while the screen behind is still revealing it. */
+  upNextDelayMs?: number;
   /**
    * The host's cancel. Absent on the phones, and absent on the two host screens
    * whose countdown is deliberately not cancellable — see `cancelStart` in
@@ -33,9 +37,8 @@ type Props = {
  * They are all the same moment, so they are all the same object; the phones get
  * it too, scaled by CSS and never by a second component.
  *
- * It carries no category. Nothing here can name one: the draw happens at the
- * whistle (see `tick` in shared/reduce.ts), so there is nothing to name until
- * the round is already running.
+ * A count into a round also names its category, from the running order fixed
+ * when voting closed.
  *
  * **It takes the deadline, not a number**, and works its own face out. Five
  * one-second numbers and then START, over a phase the audio makes longer than
@@ -44,7 +47,9 @@ type Props = {
  * seconds of the *phase* and is deliberately not what feeds this; see
  * `shared/countdown.ts`.
  */
-export function GetReady({ endsAt, offset, label, onStop, children }: Props) {
+export function GetReady({
+  endsAt, offset, label, upNext, upNextDelayMs = 0, onStop, children,
+}: Props) {
   const face = useCountdownFace(endsAt, offset);
   const start = face === "start";
 
@@ -71,6 +76,15 @@ export function GetReady({ endsAt, offset, label, onStop, children }: Props) {
         >
           {start ? "START" : face}
         </span>
+        {upNext && (
+          <span
+            className="get-ready-card__next"
+            style={{ animationDelay: `${upNextDelayMs}ms` }}
+          >
+            <span className="get-ready-card__next-label">UP NEXT</span>
+            {upNext}
+          </span>
+        )}
       </div>
       {/* No caption. It read "Un-ready for more time" and nobody needs telling:
           the Ready button they just pressed is still under their thumb, still

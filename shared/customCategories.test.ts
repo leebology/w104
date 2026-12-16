@@ -283,7 +283,6 @@ import {
   customShares,
   customTextShares,
   mergeBoard,
-  pickCustomCategory,
 } from "./customCategories";
 
 const card = (id: string, text: string, authorId: string | null = "p0") =>
@@ -374,48 +373,6 @@ describe("customTextShares", () => {
     const shares = customTextShares(pool, { p0: { c0: 1 }, p1: { c1: 2 } });
     expect(shares.c).toBeUndefined();
     expect(shares.a + shares.b).toBe(100);
-  });
-});
-
-describe("pickCustomCategory", () => {
-  it("draws a voted card before an unvoted one", () => {
-    const pool = [card("c0", "alpha"), card("c1", "beta")];
-    const votes = { p0: { c1: 3 } };
-    for (const roll of [0, 0.25, 0.5, 0.75, 0.999]) {
-      expect(pickCustomCategory(pool, votes, [], roll)).toBe("beta");
-    }
-  });
-
-  it("falls back to the unvoted cards once the voted ones are spent", () => {
-    const pool = [card("c0", "alpha"), card("c1", "beta")];
-    const votes = { p0: { c1: 3 } };
-    expect(pickCustomCategory(pool, votes, ["beta"], 0.5)).toBe("alpha");
-  });
-
-  it("merges identical texts into one entry with the summed weight", () => {
-    // Two people wrote "smells". Two cards and two tallies through voting;
-    // one entry in the draw, weighted 1 + 1 against "other"'s 2 — so the two
-    // outcomes are equally likely rather than "smells" being half as likely.
-    const pool = [
-      card("c0", "smells", "p0"),
-      card("c1", "smells", "p1"),
-      card("c2", "other", "p2"),
-    ];
-    const votes = { p0: { c1: 1 }, p1: { c0: 1 }, p2: { c2: 2 } };
-    expect(pickCustomCategory(pool, votes, [], 0.1)).toBe("smells");
-    // 0.4 is the discriminating roll: correctly summed, "smells" is 2 of 4
-    // and the boundary sits at 0.5, so 0.4 still lands on "smells". A buggy
-    // merge that only counts one card's tally (first-wins or max instead of
-    // sum) makes "smells" 1 of 3, pulling the boundary down to ~0.333 — at
-    // which point 0.4 falls on "other" instead. 0.1 and 0.9 sit clear of both
-    // boundaries and cannot tell the two implementations apart.
-    expect(pickCustomCategory(pool, votes, [], 0.4)).toBe("smells");
-    expect(pickCustomCategory(pool, votes, [], 0.9)).toBe("other");
-  });
-
-  it("never redraws a category already played", () => {
-    const pool = [card("c0", "alpha"), card("c1", "beta")];
-    expect(pickCustomCategory(pool, {}, ["alpha"], 0.9)).toBe("beta");
   });
 });
 

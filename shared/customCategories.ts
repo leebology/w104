@@ -5,7 +5,6 @@ import type { Rng } from "./rng";
 import { tallyVotes } from "./voting";
 import type { VoteMap } from "./voting";
 import { sharesOf, voteShares } from "./voting";
-import { weightedPick } from "./voting";
 
 /**
  * A player-written category pool. Every rule lives here so it tests in
@@ -422,7 +421,7 @@ export function customShares(
  * out of `voting`), so the merged card can carry every author who wrote it and
  * nothing is hidden by adding the votes up.
  *
- * And adding them up is what the draw already does: `pickCustomCategory` sums
+ * And adding them up is what the running order does too: it sums
  * by text, so two cards reading "smells" are one entry with the summed weight.
  * Left unmerged the board showed that one chance as two halves of itself —
  * 50/50 for a text that was certain to be drawn.
@@ -478,44 +477,4 @@ export function customTextShares(
     totals[card.text] = (totals[card.text] ?? 0) + n;
   }
   return sharesOf(totals, order);
-}
-
-/**
- * The round's category, weighted by vote share over what is left.
- *
- * **Identical texts merge here and only here.** Two cards reading "smells" are
- * two cards on the board with two tallies — merging them earlier would tell
- * the room that two people matched, which is an authorship leak — and one
- * entry in the draw carrying the summed weight, so the room's appetite for
- * "smells" is counted once rather than split in half against itself.
- *
- * A zero-vote card is not dead, it is last in line: the draw takes voted cards
- * first and falls back to a uniform draw over the unvoted ones only when it has
- * run out. Same shape as `pickCategory` for the built-in pool.
- */
-export function pickCustomCategory(
-  pool: readonly PoolCard[],
-  votes: VoteMap,
-  spent: readonly string[],
-  roll: number,
-): string {
-  const isSpent = new Set(spent);
-  const tally = tallyVotes(votes);
-
-  const weights = new Map<string, number>();
-  const unvoted: string[] = [];
-  for (const card of pool) {
-    if (isSpent.has(card.text)) continue;
-    const n = tally[card.id] ?? 0;
-    if (n > 0) weights.set(card.text, (weights.get(card.text) ?? 0) + n);
-    else if (!unvoted.includes(card.text)) unvoted.push(card.text);
-  }
-
-  if (weights.size > 0) return weightedPick([...weights.entries()], roll).pick;
-  if (unvoted.length > 0) {
-    return weightedPick(unvoted.map((t) => [t, 1] as [string, number]), roll).pick;
-  }
-  // Every text has been played. Unreachable while the pool covers the round
-  // count, which `quotaFor` guarantees — a guard, not a case.
-  return pool.length > 0 ? pool[0].text : "";
 }

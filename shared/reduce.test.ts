@@ -1261,12 +1261,15 @@ describe("drawing the round's category", () => {
     return room;
   }
 
-  test("the whistle draws from the votes", () => {
+  test("the favourite is played last, after the runner-up", () => {
     let room = votedRoom("car make/model");
+    expect(room.lineup).toHaveLength(2);
+    expect(room.lineup[1]!.category).toBe("car make/model");
     const endsAt = (room.phase as { endsAt: number }).endsAt;
     room = reduce(room, { t: "tick", now: endsAt, roll: 0.5 });
     expect(room.phase.name).toBe("playing");
-    expect(room.category).toBe("car make/model");
+    expect(room.category).toBe(room.lineup[0]!.category);
+    expect(room.category).not.toBe("car make/model");
   });
 
   test("the countdown does not draw — the category is secret until the whistle", () => {
@@ -1275,23 +1278,19 @@ describe("drawing the round's category", () => {
     expect(room.category).toBe(DEFAULT_CATEGORY); // still the seeded default
   });
 
-  test("a category already played is never drawn again", () => {
+  test("a room with no running order still skips what has been played", () => {
     let room = votedRoom("car make/model", 3);
-    room = { ...room, history: [{ category: "car make/model", places: {} }] };
+    room = { ...room, lineup: [], history: [{ category: "car make/model", places: {} }] };
     const endsAt = (room.phase as { endsAt: number }).endsAt;
     room = reduce(room, { t: "tick", now: endsAt, roll: 0.5 });
     expect(room.category).not.toBe("car make/model");
   });
 
-  test("a room that voted random still gets a real category at the whistle", () => {
-    // The round has to be about something. `random` wins the vote and is spent
-    // on the draw rather than becoming the round's subject.
-    let room = votedRoom(RANDOM_CATEGORY);
-    const endsAt = (room.phase as { endsAt: number }).endsAt;
-    room = reduce(room, { t: "tick", now: endsAt, roll: 0.5 });
-    expect(room.phase.name).toBe("playing");
-    expect(room.category).not.toBe(RANDOM_CATEGORY);
-    expect(CATEGORIES as readonly string[]).toContain(room.category);
+  test("a random win is given a real category when voting closes", () => {
+    const room = votedRoom(RANDOM_CATEGORY);
+    expect(room.lineup[1]!.pick).toBe(RANDOM_CATEGORY);
+    expect(room.lineup[1]!.category).not.toBe(RANDOM_CATEGORY);
+    expect(room.lineup[1]!.category).not.toBe(room.lineup[0]!.category);
   });
 });
 

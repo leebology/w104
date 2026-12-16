@@ -11,10 +11,11 @@ import type { BoardEntry, PoolCard } from "../../../shared/customCategories";
 import { tallyVotes } from "../../../shared/voting";
 import { isWaiting } from "../../../shared/bots";
 import { seatedPlayers } from "../../../shared/waiting";
-import { currentRound } from "../../../shared/state";
+import { upNextCategory, currentRound } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { VOTING_MS } from "../../../shared/reduce";
 import { RoomChip } from "../../components/RoomChip";
+import { RoundBadges, lineupRevealedMs } from "../../components/RoundBadges";
 import { GetReady } from "../../components/GetReady";
 import { roomStore } from "../../net/room";
 import { TIMING, useCreatingTransition } from "../../transition";
@@ -216,13 +217,19 @@ function HostVotingCustomClosed({
   // "leave" beat has a shape to leave from — merged, which is the one thing
   // that changes about the board at the close.
   const { shown } = boardCards(pool, totals);
-  const merged = mergeBoard(shown, totals);
-  // `mergeBoard` preserves `boardCards`' ranking and `sort` is stable, so ties
-  // keep the board order they arrived in rather than needing a second key.
+  // A card that made the running order is shown even if the board had no room
+  // for it.
+  const roundOf = (text: string) => room.lineup.findIndex((slot) => slot.pick === text);
+  const offBoard = pool.filter(
+    (c) => roundOf(c.text) >= 0 && !shown.some((s) => s.text === c.text),
+  );
+  const merged = mergeBoard([...shown, ...offBoard], totals);
+  // Ties sit in the order the badges rank them: the later round first.
+  const stays = (e: BoardEntry) => e.votes > 0 || roundOf(e.text) >= 0;
   const survivors = merged
-    .filter((e) => (shares[e.text] ?? 0) > 0)
-    .sort((a, b) => (shares[b.text] ?? 0) - (shares[a.text] ?? 0));
-  const zeroCards = merged.filter((e) => (shares[e.text] ?? 0) === 0);
+    .filter(stays)
+    .sort((a, b) => b.votes - a.votes || roundOf(b.text) - roundOf(a.text));
+  const zeroCards = merged.filter((e) => !stays(e));
 
   // Computed once at mount, matching `PlayerScoring`'s own reveal — this
   // component is a fresh mount every time voting closes, so there is never a
@@ -331,7 +338,7 @@ function HostVotingCustomClosed({
                       // Equal share before the reflow, never 0 — see the same
                       // line in `HostVoting.tsx`: `.vote-card` is `flex: 1 1 0`,
                       // so a grow of 0 collapses the card onto its `min-width`.
-                      flexGrow={grown ? shares[entry.text] ?? 0 : 1}
+                      flexGrow={grown ? shares[entry.text] || 8 : 1}
                       chipIndex={i}
                       stagger={stagger}
                     />
@@ -360,13 +367,14 @@ function HostVotingCustomClosed({
           )}
         </div>
 
-        {/* Nothing here names the drawn category — the draw happens at the
-            whistle. No Stop button, same reasoning as the stock reveal. */}
+        {/* No Stop button, same reasoning as the stock reveal. */}
         <div className="host-voting__countdown">
           <GetReady
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
+            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       </div>
@@ -405,6 +413,7 @@ function ResultCard({
 
   return (
     <div className="vote-card vote-card--custom" style={{ flexGrow }}>
+      <RoundBadges lineup={room.lineup} pick={entry.text} />
       <div className="vote-card__top">
         {/* Reserved from the first frame — `animation-fill-mode: both` on
             `.author-chip` holds its 0%/opacity-0 frame for the whole delay,

@@ -10,7 +10,7 @@
  * Durable Object.
  *
  * Pure, so the draw is testable against a fixed sequence rather than a stubbed
- * global — the same arrangement `pickCategory` uses for the category draw.
+ * global — the same arrangement `buildLineup` uses for the running order.
  */
 
 /**

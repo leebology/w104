@@ -219,6 +219,7 @@ export class W104 extends Server<Env> {
       // deterministic draw off the room code, which the server and every phone
       // reach independently.
       ballot: rest.ballot ?? [],
+      lineup: rest.lineup ?? [],
       drafts: rest.drafts ?? {},
       cursors: rest.cursors ?? {},
       pool: rest.pool ?? null,

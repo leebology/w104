@@ -1,6 +1,6 @@
 import { computeStandings } from "../../../shared/standings";
 import type { Standing } from "../../../shared/standings";
-import { currentRound, matchComplete } from "../../../shared/state";
+import { upNextCategory, currentRound, matchComplete } from "../../../shared/state";
 import { ordinal } from "../../ordinal";
 import { GetReady } from "../../components/GetReady";
 import { roomStore } from "../../net/room";
@@ -227,14 +227,14 @@ export function PlayerStandings({ room, playerId, countdown }: Props) {
       </div>
 
       {/* Literally the same card the TV poses over its board, at the size the
-          phone gives it. It names the round but never the category — that is
-          drawn at the whistle, so there is nothing to name yet. */}
+          phone gives it. */}
       {countdown && (
         <div className="player-standings__countdown">
           <GetReady
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
           />
         </div>
       )}

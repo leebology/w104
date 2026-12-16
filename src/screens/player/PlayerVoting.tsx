@@ -7,9 +7,10 @@ import type { Hand } from "../../../shared/customCategories";
 import { voteBudget, voteShares, votesSpent } from "../../../shared/voting";
 import { isWaiting } from "../../../shared/bots";
 import { seatedPlayers } from "../../../shared/waiting";
-import { currentRound } from "../../../shared/state";
+import { upNextCategory, currentRound } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { GetReady } from "../../components/GetReady";
+import { lineupRevealedMs } from "../../components/RoundBadges";
 import { roomStore } from "../../net/room";
 import { PlayerVotingCustom } from "./PlayerVotingCustom";
 
@@ -142,12 +143,12 @@ export function PlayerVoting({ room, playerId, hands, offset, countdown, drafts 
                     reads as an eleventh category rather than as a bet on the
                     draw. */}
                 {random && (
-                  <span className="vote-tile__note">any category, drawn at the whistle</span>
+                  <span className="vote-tile__note">any category, picked for you</span>
                 )}
                 {n > 0 && closed && (
                   <span className="vote-tile__chance">
                     <span className="vote-tile__pct">{shares[category] ?? 0}%</span>
-                    <span className="vote-tile__chance-label">CHANCE</span>
+                    <span className="vote-tile__chance-label">OF VOTES</span>
                   </span>
                 )}
                 {n > 0 && (
@@ -170,6 +171,8 @@ export function PlayerVoting({ room, playerId, hands, offset, countdown, drafts 
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
+            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       ) : (

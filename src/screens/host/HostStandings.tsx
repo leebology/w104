@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { computeStandings } from "../../../shared/standings";
-import { currentRound, matchComplete } from "../../../shared/state";
+import { upNextCategory, currentRound, matchComplete } from "../../../shared/state";
 import { GetReady } from "../../components/GetReady";
 import { Podium } from "../../components/Podium";
 import { RoomChip } from "../../components/RoomChip";
@@ -136,14 +136,13 @@ export function HostStandings({ room, countdown, fromScoring }: Props) {
         </footer>
       </div>
 
-      {/* Names the round but never the category: it is drawn at the whistle, so
-          there is nothing here to name yet — see reduce.ts. */}
       {countdown && (
         <div className="host-standings__countdown">
           <GetReady
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
             onStop={() => roomStore.send({ type: "cancelStart" })}
           />
         </div>

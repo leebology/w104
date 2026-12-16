@@ -7,11 +7,12 @@ import { teamsEnabled } from "../../../shared/teams";
 import { customEnabled } from "../../../shared/gamemodes";
 import { isWaiting } from "../../../shared/bots";
 import { seatedPlayers } from "../../../shared/waiting";
-import { currentRound } from "../../../shared/state";
+import { upNextCategory, currentRound } from "../../../shared/state";
 import type { Player, RoomState } from "../../../shared/state";
 import { VOTING_MS } from "../../../shared/reduce";
 import { GetReady } from "../../components/GetReady";
 import { RoomChip } from "../../components/RoomChip";
+import { RoundBadges, lineupRevealedMs } from "../../components/RoundBadges";
 import { roomStore } from "../../net/room";
 import {
   HostBackToRoom,
@@ -216,16 +217,19 @@ function HostVotingClosed({
 }) {
   const ballot = votableBallot(room);
   const shares = voteShares(room.votes, ballot);
-  // Survivors only, strongest first. Zero-vote options are gone. Off the
+  // Survivors only, strongest first. Zero-vote options are gone unless one
+  // made the running order to fill it. Off the
   // ballot, so a room that backed `random` sees its odds like any other.
   // One row, no rank split. A card's share
   // is carried by its width and by nothing else, so two categories on the same
   // percentage are drawn identically however far down the order they sit. Type
   // size comes from the CSS (see `--name-size` on `.host-voting__row--all`) so
   // the container-query ceiling still governs a narrow card.
+  // Ties sit in the order the badges rank them: the later round first.
+  const roundOf = (c: string) => room.lineup.findIndex((slot) => slot.pick === c);
   const survivors = ballot
-    .filter((c) => (totals[c] ?? 0) > 0)
-    .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
+    .filter((c) => (totals[c] ?? 0) > 0 || roundOf(c) >= 0)
+    .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0) || roundOf(b) - roundOf(a));
 
   // Computed once at mount, matching the custom fork's own closed reveal —
   // this component is a fresh mount every time voting closes, so there is
@@ -286,10 +290,11 @@ function HostVotingClosed({
                   // `flex: 1 1 0`, so a grow of 0 leaves the card no width at
                   // all and it collapses onto `min-width`. 1 is the same "all
                   // equal" board the reflow reads as growing out of.
-                  style={{ flexGrow: grown ? shares[category] : 1 }}
+                  style={{ flexGrow: grown ? shares[category] || 8 : 1 }}
                 >
+                  <RoundBadges lineup={room.lineup} pick={category} />
                   <span className="vote-card__name">{cardLabel(category)}</span>
-                  <VoteFoot room={room} category={category} total={`${shares[category]}%`} />
+                  <VoteFoot room={room} category={category} total={`${shares[category] ?? 0}%`} />
                 </div>
               ))}
             </div>
@@ -300,8 +305,8 @@ function HostVotingClosed({
             block on the stage rather than a card over the screen. Centred over
             the reveal it covered the winning categories, and covered the "no
             one voted" line outright, which is the one thing on this screen a
-            room has to read. Nothing on it names the drawn category: it has not
-            been drawn yet — that happens at the whistle.
+            room has to read. It names round one's category
+            once the badges have landed.
 
             No Stop button: `cancelStart` from here lands back in `voting`, which
             is a hair's breadth from where "Back to teams" goes and reads as the
@@ -312,6 +317,8 @@ function HostVotingClosed({
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
+            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       </div>

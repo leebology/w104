@@ -8,9 +8,10 @@ import type { Hand, PoolCard } from "../../../shared/customCategories";
 import { customTextShares } from "../../../shared/customCategories";
 import { votesSpent } from "../../../shared/voting";
 import { isWaiting } from "../../../shared/bots";
-import { currentRound } from "../../../shared/state";
+import { upNextCategory, currentRound } from "../../../shared/state";
 import type { PlayerId, RoomState } from "../../../shared/state";
 import { GetReady } from "../../components/GetReady";
+import { lineupRevealedMs } from "../../components/RoundBadges";
 import { roomStore } from "../../net/room";
 import { TIMING, useCreatingTransition } from "../../transition";
 
@@ -65,7 +66,7 @@ export function PlayerVotingCustom({ room, playerId, hands, offset, countdown, d
   ).length;
   // Keyed by text, so this reads the same chance the TV shows and the same one
   // the draw runs: identical texts merge at the close (`mergeBoard`) and in
-  // `pickCustomCategory`, so a per-card figure would tell a player their pick
+  // the running order, so a per-card figure would tell a player their pick
   // had half the odds it really has.
   const shares = closed ? customTextShares(pool, room.votes) : {};
 
@@ -247,7 +248,7 @@ export function PlayerVotingCustom({ room, playerId, hands, offset, countdown, d
                     <div className="vote-tile__pick-foot">
                       <span className="vote-tile__chance">
                         <span className="vote-tile__pct">{shares[card.text] ?? 0}%</span>
-                        <span className="vote-tile__chance-label">CHANCE</span>
+                        <span className="vote-tile__chance-label">OF VOTES</span>
                       </span>
                       {room.authorsRevealed && (
                         house ? (
@@ -321,6 +322,8 @@ export function PlayerVotingCustom({ room, playerId, hands, offset, countdown, d
             endsAt={countdown.endsAt}
             offset={countdown.offset}
             label={`ROUND ${currentRound(room)}`}
+            upNext={upNextCategory(room)}
+            upNextDelayMs={lineupRevealedMs(room.lineup.length)}
           />
         </div>
       ) : (
